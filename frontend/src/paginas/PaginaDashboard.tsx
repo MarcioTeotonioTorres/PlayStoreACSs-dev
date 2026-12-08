@@ -74,8 +74,9 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
   const [filtro, setFiltro] = useState<FiltroDashboard>('todos');
   const [dispositivoParaDetalhes, setDispositivoParaDetalhes] = useState<DispositivoItem | null>(null);
 
-  // Cálculos Avançados dos KPIs da Frota
+  // Cálculos Avançados dos KPIs da Frota (sobre 100% dos dispositivos carregados)
   const totalFrota = dispositivos.length;
+  const totalProvisionados = metricas?.total_provisionados ?? metricas?.total_dispositivos ?? totalFrota;
   const totalOnline = dispositivos.filter((d) => d.status_conexao === 'conectado').length;
   const percOnline = totalFrota > 0 ? Math.round((totalOnline / totalFrota) * 100) : 0;
 
@@ -86,21 +87,20 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
 
   const bateriaMedia =
     totalFrota > 0
-      ? Math.round(dispositivos.reduce((acc, d) => acc + (d.bateria || 0), 0) / totalFrota)
-      : 100;
+      ? Math.round(dispositivos.reduce((acc, d) => acc + (d.bateria ?? 0), 0) / totalFrota)
+      : 0;
 
-  const tabletsCarregando = dispositivos.filter((d) => d.carregando).length;
-  const tabletsBateriaCritica = dispositivos.filter((d) => (d.bateria || 0) <= 20).length;
+  const tabletsCarregando = dispositivos.filter((d) => Boolean(d.esta_carregando ?? d.carregando)).length;
+  const tabletsBateriaCritica = dispositivos.filter((d) => (d.bateria ?? 0) <= 20).length;
 
-  const tabletsOciososCriticos = dispositivos.filter((d) => {
-    let minutos = d.tempo_ocioso_minutos || 0;
-    if (d.ultimo_contato) {
-      const ms = Date.now() - new Date(d.ultimo_contato).getTime();
-      const minContato = Math.floor(ms / 60000);
-      if (minContato > 3) minutos = Math.max(minutos, minContato);
-    }
-    return minutos >= 1440; // Mais de 24 horas sem atividade
-  }).length;
+  function ehOciosoCritico(d: DispositivoItem): boolean {
+    if (!d.ultimo_contato) return true;
+    const ms = Date.now() - new Date(d.ultimo_contato).getTime();
+    const minContato = Math.floor(ms / 60000);
+    return minContato >= 1500 || (d.tempo_ocioso_minutos || 0) >= 1440;
+  }
+
+  const tabletsOciososCriticos = dispositivos.filter(ehOciosoCritico).length;
 
   /**
    * Formatação elegante de ociosidade e tempo sem contato
@@ -111,15 +111,18 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
     emUso: boolean;
   } {
     let min = minutos ?? 0;
+    let minSemContato = 0;
     if (ultimoContato) {
       const ms = Date.now() - new Date(ultimoContato).getTime();
-      const minSemContato = Math.floor(ms / 60000);
+      minSemContato = Math.max(0, Math.floor(ms / 60000));
       if (minSemContato > 3) min = Math.max(min, minSemContato);
     }
 
+    const criticoPorContatoOuIdle = !ultimoContato || minSemContato >= 1500 || (minutos ?? 0) >= 1440;
+
     if (!online) {
-      if (min < 60) return { texto: `${min} min`, critico: false, emUso: false };
-      if (min < 1440) return { texto: `${Math.round(min / 60)}h`, critico: false, emUso: false };
+      if (min < 60) return { texto: `${min} min`, critico: criticoPorContatoOuIdle, emUso: false };
+      if (min < 1440) return { texto: `${Math.round(min / 60)}h`, critico: criticoPorContatoOuIdle, emUso: false };
       return { texto: `${Math.floor(min / 1440)}d`, critico: true, emUso: false };
     }
 
@@ -134,7 +137,7 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
       return { texto: `${h}h`, critico: false, emUso: false };
     }
     const d = Math.floor(min / 1440);
-    return { texto: `${d}d sem contato`, critico: true, emUso: false };
+    return { texto: `${d}d sem contato`, critico: criticoPorContatoOuIdle, emUso: false };
   }
 
   function formatarVersaoAndroid(versaoBruta?: string): string {
@@ -166,11 +169,8 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
       if (filtro === 'offline') return d.status_conexao !== 'conectado';
       if (filtro === 'em_campo') return Boolean(d.usuario_nome);
       if (filtro === 'em_estoque') return !d.usuario_nome;
-      if (filtro === 'bateria_baixa') return (d.bateria || 0) <= 20;
-      if (filtro === 'ocioso_critico') {
-        const ocioso = formatarOciosidade(d.tempo_ocioso_minutos, d.ultimo_contato);
-        return ocioso.critico;
-      }
+      if (filtro === 'bateria_baixa') return (d.bateria ?? 0) <= 20;
+      if (filtro === 'ocioso_critico') return ehOciosoCritico(d);
 
       return true;
     });
@@ -221,8 +221,8 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
           </div>
           <p className="pagina-subtitulo">
             {ehSupervisor
-              ? 'Painel executivo de acompanhamento: telemetria em tempo real, status de conexão, bateria e agentes vinculados aos 250 tablets'
-              : 'Visão executiva em tempo real dos 250 tablets Android corporativos (MQTTS Seguro + Device Owner)'}
+              ? 'Painel executivo de acompanhamento: telemetria em tempo real, status de conexão, bateria e agentes vinculados aos tablets'
+              : 'Visão executiva em tempo real dos tablets Android corporativos (MQTTS Seguro + Device Owner)'}
           </p>
         </div>
 
@@ -231,10 +231,16 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
             className="btn btn-secundario"
             onClick={aoAtualizar}
             disabled={carregando}
-            title="Sincronizar telemetria via broker MQTTS em tempo real"
+            title={
+              ehSupervisor
+                ? 'Atualizar dados de telemetria e alocação do painel'
+                : 'Sincronizar telemetria via broker MQTTS em tempo real'
+            }
           >
             <RefreshCw size={14} className={carregando ? 'anim-spin' : ''} />
-            {carregando ? 'Sincronizando...' : 'Sincronizar Frota'}
+            {ehSupervisor
+              ? carregando ? 'Atualizando...' : 'Atualizar Dados'
+              : carregando ? 'Sincronizando...' : 'Sincronizar Frota'}
           </button>
 
           {/* Ações específicas por perfil */}
@@ -280,7 +286,23 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
           marginBottom: '26px',
         }}
       >
-        {/* KPI 1: Total da Frota */}
+        {/* KPI 1: Tablets Provisionados */}
+        <div className="card-metrica">
+          <div className="card-metrica-icone" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399' }}>
+            <ShieldCheck size={22} />
+          </div>
+          <div>
+            <div className="card-metrica-rotulo">Tablets Provisionados</div>
+            <div className="card-metrica-valor" style={{ color: '#34d399' }}>
+              {totalProvisionados}
+            </div>
+            <div style={{ fontSize: '11px', color: '#34d399', marginTop: '3px' }}>
+              Ativados com Device Owner no MDM
+            </div>
+          </div>
+        </div>
+
+        {/* KPI 2: Total da Frota Monitorada */}
         <div className="card-metrica">
           <div className="card-metrica-icone" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}>
             <Tablet size={22} />
@@ -288,10 +310,10 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
           <div>
             <div className="card-metrica-rotulo">Frota Total Monitorada</div>
             <div className="card-metrica-valor">
-              {totalFrota} <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 500 }}>/ 250</span>
+              {totalFrota}
             </div>
             <div style={{ fontSize: '11px', color: '#60a5fa', marginTop: '3px' }}>
-              Tablets com Device Owner Ativo
+              Tablets recebendo telemetria ativa
             </div>
           </div>
         </div>
@@ -411,7 +433,7 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
               </div>
             </div>
             <p style={{ fontSize: '13px', color: 'var(--texto-fraco)', margin: 0 }}>
-              Gerencie perfis com 26 apps bloqueados, lista branca do Chrome e diretrizes de hardware.
+              Gerencie perfis com 40 apps bloqueados, lista branca do Chrome e diretrizes de hardware.
             </p>
           </div>
 
@@ -443,7 +465,7 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
               </div>
               <div>
                 <div style={{ fontWeight: 700, fontSize: '15px' }}>Comandos em Lote</div>
-                <div style={{ fontSize: '12px', color: 'var(--texto-secundario)' }}>Ações coletivas para os 250 tablets</div>
+                <div style={{ fontSize: '12px', color: 'var(--texto-secundario)' }}>Ações coletivas para os tablets da frota</div>
               </div>
             </div>
             <p style={{ fontSize: '13px', color: 'var(--texto-fraco)', margin: 0 }}>
@@ -719,7 +741,7 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
                             {disp.perfil_ativo_nome || 'Perfil Padrão ACS'}
                           </span>
                           <span style={{ fontSize: '10px', color: '#34d399', fontWeight: 600 }}>
-                            ✓ 26 Apps Bloqueados
+                            ✓ Blindagem Ativa
                           </span>
                         </div>
                       </td>
@@ -752,7 +774,7 @@ export const PaginaDashboard: React.FC<PropriedadesDashboard> = ({
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
                               <Battery size={13} color={(disp.bateria || 0) <= 20 ? '#f87171' : '#34d399'} />
                               <span style={{ fontWeight: 700, color: '#fff' }}>{disp.bateria || 0}%</span>
-                              {disp.carregando && <Zap size={11} color="#fbbf24" />}
+                              {(disp.esta_carregando ?? disp.carregando) && <Zap size={11} color="#fbbf24" />}
                             </div>
                           </div>
 

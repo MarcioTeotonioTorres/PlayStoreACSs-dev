@@ -497,11 +497,16 @@ function processar_consulta_simulada_memoria<T extends QueryResultRow>(
   const sqlLimpo = textoSql.trim().toUpperCase();
 
   // 1. Resumo da Frota com Métricas Detalhadas de Ociosidade
-  if (sqlLimpo.includes('COUNT(*)::INT AS TOTAL_DISPOSITIVOS')) {
+  if (sqlLimpo.includes('AS TOTAL_DISPOSITIVOS')) {
     const agora = Date.now();
     const conectados = dispositivosMemoria.filter((d) => d.status_conexao === 'conectado' && (agora - new Date(d.ultimo_contato).getTime()) <= 90000000).length;
     const bateriaCritica = dispositivosMemoria.filter((d) => d.bateria <= 20).length;
+    const carregando = dispositivosMemoria.filter((d) => d.esta_carregando).length;
+    const bateriaMedia = dispositivosMemoria.length > 0
+      ? Math.round(dispositivosMemoria.reduce((acc, d) => acc + (d.bateria || 0), 0) / dispositivosMemoria.length)
+      : 0;
     const sinalFraco = dispositivosMemoria.filter((d) => d.sinal_wifi_rssi < -75).length;
+    const emCampo = dispositivosMemoria.filter((d) => usuariosTabletsMemoria.some((u) => u.dispositivo_id === d.id)).length;
     const emUsoAtivo = dispositivosMemoria.filter((d) => {
       const ms = agora - new Date(d.ultimo_contato).getTime();
       return ms <= 90000000 && d.app_foco && !d.app_foco.includes('Repouso') && (d.tempo_ocioso_minutos || 0) < 5;
@@ -514,22 +519,28 @@ function processar_consulta_simulada_memoria<T extends QueryResultRow>(
 
     const ociososCriticos = dispositivosMemoria.filter((d) => {
       const ms = agora - new Date(d.ultimo_contato).getTime();
-      return ms >= 86400000 || (d.tempo_ocioso_minutos || 0) >= 1440;
+      return ms > 90000000 || (d.tempo_ocioso_minutos || 0) >= 1440;
     }).length;
 
     const somaOciosidade = dispositivosMemoria.reduce((acc, curr) => acc + (curr.tempo_ocioso_minutos || 0), 0);
     const mediaOciosidade = dispositivosMemoria.length > 0 ? Math.round(somaOciosidade / dispositivosMemoria.length) : 0;
 
+    const totalMem = dispositivosMemoria.length;
     const row = {
-      total_dispositivos: 250,
-      conectados: conectados * 10, // Projeta escala dos 250 tablets
-      desconectados: 250 - conectados * 10,
-      bateria_critica: bateriaCritica * 3,
-      sinal_wifi_fraco: sinalFraco * 2,
-      em_uso_ativo: emUsoAtivo * 10 || 185,
-      ociosos_moderados: ociososModerados * 5 || 28,
-      ociosos_criticos: ociososCriticos * 3 || 6,
-      tempo_ocioso_medio_minutos: mediaOciosidade || 45,
+      total_dispositivos: totalMem,
+      total_provisionados: totalMem,
+      conectados,
+      desconectados: totalMem - conectados,
+      em_campo: emCampo,
+      em_estoque: Math.max(0, totalMem - emCampo),
+      bateria_media: bateriaMedia,
+      carregando,
+      bateria_critica: bateriaCritica,
+      sinal_wifi_fraco: sinalFraco,
+      em_uso_ativo: emUsoAtivo,
+      ociosos_moderados: ociososModerados,
+      ociosos_criticos: ociososCriticos,
+      tempo_ocioso_medio_minutos: mediaOciosidade,
     };
 
     return {
@@ -597,12 +608,19 @@ function processar_consulta_simulada_memoria<T extends QueryResultRow>(
     const agora = Date.now();
     let filtrados = dispositivosMemoria.map((d) => {
       const msSemContato = agora - new Date(d.ultimo_contato).getTime();
-      const isOnline = msSemContato <= 180000;
+      const isOnline = d.status_conexao === 'conectado' && msSemContato <= 90000000;
       const minsSemContato = Math.max(0, Math.floor(msSemContato / 60000));
+      const usuario = usuariosTabletsMemoria.find((u) => u.dispositivo_id === d.id);
       return {
         ...d,
         status_conexao: isOnline ? 'conectado' : 'desconectado',
         tempo_ocioso_minutos: isOnline ? (d.tempo_ocioso_minutos || 0) : (d.tempo_ocioso_minutos || 0) + minsSemContato,
+        usuario_nome: usuario?.nome_completo || null,
+        usuario_unidade_basica: usuario?.unidade_basica || null,
+        usuario_matricula: usuario?.matricula || null,
+        usuario_telefone: usuario?.telefone || null,
+        usuario_cpf: usuario?.cpf || null,
+        usuario_email: usuario?.email || null,
       };
     });
 
@@ -1065,16 +1083,18 @@ function processar_consulta_simulada_memoria<T extends QueryResultRow>(
   if (sqlLimpo.startsWith('INSERT INTO USUARIOS_TABLETS')) {
     const id = parametros[0] || crypto.randomUUID();
     const nome_completo = parametros[1] || '';
-    const unidade_basica = parametros[2] || 'USF 01 Centro';
-    const cpf = parametros[3] || '000.000.000-00';
-    const email = (parametros[4] || '').toLowerCase();
-    const telefone = parametros[5] || '';
-    const dispositivo_id = parametros[6] || null;
+    const unidade_basica = parametros[2] || null;
+    const matricula = parametros[3] || null;
+    const cpf = parametros[4] || null;
+    const email = (parametros[5] || '').toLowerCase();
+    const telefone = parametros[6] || '';
+    const dispositivo_id = parametros[7] || null;
 
     const novoUser: UsuarioTabletSimulado = {
       id,
       nome_completo,
       unidade_basica,
+      matricula,
       cpf,
       email,
       telefone,
@@ -1110,10 +1130,11 @@ function processar_consulta_simulada_memoria<T extends QueryResultRow>(
     if (u) {
       if (parametros[0] !== undefined) u.nome_completo = parametros[0];
       if (parametros[1] !== undefined) u.unidade_basica = parametros[1];
-      if (parametros[2] !== undefined) u.cpf = parametros[2];
-      if (parametros[3] !== undefined) u.email = (parametros[3] || '').toLowerCase();
-      if (parametros[4] !== undefined) u.telefone = parametros[4];
-      if (parametros[5] !== undefined) u.dispositivo_id = parametros[5] || null;
+      if (parametros[2] !== undefined) u.matricula = parametros[2];
+      if (parametros[3] !== undefined) u.cpf = parametros[3];
+      if (parametros[4] !== undefined) u.email = (parametros[4] || '').toLowerCase();
+      if (parametros[5] !== undefined) u.telefone = parametros[5];
+      if (parametros[6] !== undefined) u.dispositivo_id = parametros[6] || null;
       u.atualizado_em = new Date().toISOString();
 
       const disp = u.dispositivo_id

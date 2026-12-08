@@ -186,8 +186,8 @@ const PainelMdmLayout: React.FC = () => {
     <div className="layout-com-sidebar">
       {/* Barra Lateral com Informações de Frota e Perfil */}
       <BarraLateral
-        totalTablets={metricas?.total_dispositivos || 250}
-        onlineTablets={metricas?.conectados || 0}
+        totalTablets={metricas?.total_dispositivos ?? dispositivos.length}
+        onlineTablets={metricas?.conectados ?? dispositivos.filter((d) => d.status_conexao === 'conectado').length}
       />
 
       {/* Área Principal de Conteúdo */}
@@ -201,7 +201,7 @@ const PainelMdmLayout: React.FC = () => {
                 metricas={metricas}
                 dispositivos={dispositivos}
                 carregando={carregando}
-                aoAtualizar={() => carregar_dados_sistema(true, true)}
+                aoAtualizar={() => carregar_dados_sistema(true, ehAdmin)}
                 aoAbrirAdicionar={() => setModalAdicionarVisivel(true)}
                 aoAbrirComandosLote={() => setModalLoteVisivel(true)}
                 aoBloquearDispositivo={ao_bloquear_dispositivo_rapido}
@@ -235,7 +235,12 @@ const PainelMdmLayout: React.FC = () => {
           {/* Usuários dos Tablets: Acessível por Administrador e Supervisor (para alocação de tablets e termos) */}
           <Route
             path="/usuarios"
-            element={<PaginaUsuariosTablets dispositivos={dispositivos} />}
+            element={
+              <PaginaUsuariosTablets
+                dispositivos={dispositivos}
+                aoAtualizarFrota={() => carregar_dados_sistema(false, false)}
+              />
+            }
           />
 
           <Route

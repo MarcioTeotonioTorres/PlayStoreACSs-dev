@@ -246,11 +246,6 @@ export function configurar_rotas_api(app: FastifyInstance): void {
     const url = requisicao.raw.url || '';
     const metodo = requisicao.method.toUpperCase();
 
-    // Sincronização periódica da frota é permitida para atualização sob demanda no dashboard
-    if (url.startsWith('/api/dispositivos/sincronizar') && metodo === 'POST') {
-      return;
-    }
-
     const ehExclusiva = rotasExclusivasAdm.some(
       (r) => r.metodo === metodo && url.startsWith(r.prefixo)
     );
@@ -261,8 +256,9 @@ export function configurar_rotas_api(app: FastifyInstance): void {
       if (perfil !== 'adm') {
         resposta.status(403).send({
           sucesso: false,
-          mensagem: 'Acesso restrito: Supervisores possuem acesso apenas para monitoramento e não podem executar esta ação.',
+          mensagem: 'Acesso restrito: Supervisores possuem acesso apenas para monitoramento e não podem enviar comandos ou alterar dispositivos.',
         });
+        return;
       }
     }
   });

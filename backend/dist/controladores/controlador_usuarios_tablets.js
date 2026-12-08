@@ -17,9 +17,9 @@ function normalizarUsuarioTablet(row) {
     return {
         id: row.id,
         nome_completo: row.nome_completo || '',
-        unidade_basica: row.unidade_basica || 'USF 01 Centro',
+        unidade_basica: row.unidade_basica || null,
         matricula: row.matricula || null,
-        cpf: row.cpf || '',
+        cpf: row.cpf || null,
         email: (row.email || '').toLowerCase(),
         telefone: row.telefone || '',
         dispositivo_id: row.dispositivo_id || null,
@@ -42,20 +42,18 @@ async function listar_usuarios_tablets(requisicao, resposta) {
              ut.criado_em, ut.atualizado_em,
              d.numero_serie AS dispositivo_numero_serie,
              d.modelo AS dispositivo_modelo,
-             d.status_conexao AS dispositivo_status,
+             CASE
+               WHEN d.id IS NULL THEN NULL
+               WHEN d.status_conexao = 'conectado' AND d.ultimo_contato >= NOW() - INTERVAL '25 hours' THEN 'conectado'
+               ELSE 'desconectado'
+             END AS dispositivo_status,
              d.bateria AS dispositivo_bateria
       FROM usuarios_tablets ut
       LEFT JOIN dispositivos d ON ut.dispositivo_id = d.id
       ORDER BY ut.criado_em DESC;
     `;
         const resultado = await (0, conexao_1.executar_consulta)(sql);
-        let usuarios = [];
-        if (resultado.rows && resultado.rows.length > 0) {
-            usuarios = resultado.rows.map(normalizarUsuarioTablet);
-        }
-        else {
-            usuarios = conexao_1.usuariosTabletsMemoria.map(normalizarUsuarioTablet);
-        }
+        let usuarios = (resultado.rows || []).map(normalizarUsuarioTablet);
         if (busca) {
             usuarios = usuarios.filter((u) => {
                 return (u.nome_completo.toLowerCase().includes(busca) ||

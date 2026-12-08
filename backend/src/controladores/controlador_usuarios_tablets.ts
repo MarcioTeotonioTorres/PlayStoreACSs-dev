@@ -30,9 +30,9 @@ function normalizarUsuarioTablet(row: any): UsuarioTabletDTO {
   return {
     id: row.id,
     nome_completo: row.nome_completo || '',
-    unidade_basica: row.unidade_basica || 'USF 01 Centro',
+    unidade_basica: row.unidade_basica || null,
     matricula: row.matricula || null,
-    cpf: row.cpf || '',
+    cpf: row.cpf || null,
     email: (row.email || '').toLowerCase(),
     telefone: row.telefone || '',
     dispositivo_id: row.dispositivo_id || null,
@@ -60,7 +60,11 @@ export async function listar_usuarios_tablets(
              ut.criado_em, ut.atualizado_em,
              d.numero_serie AS dispositivo_numero_serie,
              d.modelo AS dispositivo_modelo,
-             d.status_conexao AS dispositivo_status,
+             CASE
+               WHEN d.id IS NULL THEN NULL
+               WHEN d.status_conexao = 'conectado' AND d.ultimo_contato >= NOW() - INTERVAL '25 hours' THEN 'conectado'
+               ELSE 'desconectado'
+             END AS dispositivo_status,
              d.bateria AS dispositivo_bateria
       FROM usuarios_tablets ut
       LEFT JOIN dispositivos d ON ut.dispositivo_id = d.id
@@ -69,12 +73,7 @@ export async function listar_usuarios_tablets(
 
     const resultado = await executar_consulta(sql);
 
-    let usuarios: UsuarioTabletDTO[] = [];
-    if (resultado.rows && resultado.rows.length > 0) {
-      usuarios = resultado.rows.map(normalizarUsuarioTablet);
-    } else {
-      usuarios = usuariosTabletsMemoria.map(normalizarUsuarioTablet);
-    }
+    let usuarios: UsuarioTabletDTO[] = (resultado.rows || []).map(normalizarUsuarioTablet);
 
     if (busca) {
       usuarios = usuarios.filter((u) => {

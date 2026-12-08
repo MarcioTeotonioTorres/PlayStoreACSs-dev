@@ -30,10 +30,12 @@ import { ModalTermoResponsabilidade } from '../componentes/ModalTermoResponsabil
 
 interface PropriedadesPaginaUsuariosTablets {
   dispositivos: DispositivoItem[];
+  aoAtualizarFrota?: () => void;
 }
 
 export const PaginaUsuariosTablets: React.FC<PropriedadesPaginaUsuariosTablets> = ({
   dispositivos,
+  aoAtualizarFrota,
 }) => {
   const [usuarios, setUsuarios] = useState<UsuarioTabletItem[]>([]);
   const [carregando, setCarregando] = useState<boolean>(true);
@@ -58,6 +60,7 @@ export const PaginaUsuariosTablets: React.FC<PropriedadesPaginaUsuariosTablets> 
     try {
       const resp = await listar_usuarios_tablets_api();
       setUsuarios(resp.usuarios || []);
+      aoAtualizarFrota?.();
     } catch (erro) {
       console.error('Erro ao listar usuários dos tablets:', erro);
     } finally {
@@ -129,11 +132,25 @@ export const PaginaUsuariosTablets: React.FC<PropriedadesPaginaUsuariosTablets> 
     });
   }, [usuarios, busca, filtroVinculo]);
 
-  // Métricas calculadas
+  // Métricas calculadas e 100% alinhadas com o Dashboard
   const totalUsuarios = usuarios.length;
-  const usuariosComTablet = usuarios.filter((u) => u.dispositivo_id).length;
-  const tabletsDisponiveis = Math.max(0, dispositivos.length - usuariosComTablet);
-  const taxaAlocacao = dispositivos.length > 0 ? Math.round((usuariosComTablet / dispositivos.length) * 100) : 0;
+  const totalFrota = dispositivos.length;
+  const idsDispositivos = useMemo(() => new Set(dispositivos.map((d) => d.id)), [dispositivos]);
+  const tabletsAlocados = useMemo(() => {
+    const ids = new Set<string>();
+    for (const u of usuarios) {
+      if (u.dispositivo_id && (totalFrota === 0 || idsDispositivos.has(u.dispositivo_id))) {
+        ids.add(u.dispositivo_id);
+      }
+    }
+    return ids.size;
+  }, [usuarios, idsDispositivos, totalFrota]);
+
+  const usuariosComTablet = usuarios.filter((u) => Boolean(u.dispositivo_id)).length;
+  const usuariosSemTablet = Math.max(0, totalUsuarios - usuariosComTablet);
+  const tabletsEmCampo = totalFrota > 0 ? tabletsAlocados : usuariosComTablet;
+  const tabletsDisponiveis = Math.max(0, totalFrota - tabletsEmCampo);
+  const taxaAlocacao = totalFrota > 0 ? Math.min(100, Math.round((tabletsEmCampo / totalFrota) * 100)) : 0;
 
   // Localiza dispositivo associado ao usuário para o termo
   const dispositivoDoTermo = useMemo(() => {
@@ -218,16 +235,22 @@ export const PaginaUsuariosTablets: React.FC<PropriedadesPaginaUsuariosTablets> 
           <div>
             <div className="card-metrica-rotulo">Total de Usuários Cadastrados</div>
             <div className="card-metrica-valor">{totalUsuarios}</div>
+            <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '3px' }}>
+              {usuariosSemTablet > 0 ? `${usuariosSemTablet} aguardando tablet` : 'Todos com tablet vinculado'}
+            </div>
           </div>
         </div>
 
         <div className="card-metrica">
-          <div className="card-metrica-icone" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399' }}>
+          <div className="card-metrica-icone" style={{ background: 'rgba(14, 165, 233, 0.15)', color: '#38bdf8' }}>
             <Tablet size={22} />
           </div>
           <div>
-            <div className="card-metrica-rotulo">Tablets com Agentes (Termo Emitido)</div>
-            <div className="card-metrica-valor">{usuariosComTablet}</div>
+            <div className="card-metrica-rotulo">Em Campo com Agentes (ACS)</div>
+            <div className="card-metrica-valor" style={{ color: '#38bdf8' }}>{tabletsEmCampo}</div>
+            <div style={{ fontSize: '11px', color: '#38bdf8', marginTop: '3px' }}>
+              Com Termo Oficial Assinado
+            </div>
           </div>
         </div>
 
@@ -237,7 +260,10 @@ export const PaginaUsuariosTablets: React.FC<PropriedadesPaginaUsuariosTablets> 
           </div>
           <div>
             <div className="card-metrica-rotulo">Tablets Livres em Estoque</div>
-            <div className="card-metrica-valor">{tabletsDisponiveis}</div>
+            <div className="card-metrica-valor" style={{ color: '#fbbf24' }}>{tabletsDisponiveis}</div>
+            <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '3px' }}>
+              De {totalFrota} provisionados na frota
+            </div>
           </div>
         </div>
 
@@ -247,7 +273,10 @@ export const PaginaUsuariosTablets: React.FC<PropriedadesPaginaUsuariosTablets> 
           </div>
           <div>
             <div className="card-metrica-rotulo">Taxa de Cobertura da Frota</div>
-            <div className="card-metrica-valor">{taxaAlocacao}%</div>
+            <div className="card-metrica-valor" style={{ color: '#a78bfa' }}>{taxaAlocacao}%</div>
+            <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '3px' }}>
+              {tabletsEmCampo} de {totalFrota} tablets alocados
+            </div>
           </div>
         </div>
       </div>

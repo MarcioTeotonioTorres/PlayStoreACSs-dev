@@ -15,8 +15,13 @@ export interface MetricasFrotaResposta {
   capacidade_frota: number;
   metricas: {
     total_dispositivos: number;
+    total_provisionados?: number;
     conectados: number;
     desconectados: number;
+    em_campo?: number;
+    em_estoque?: number;
+    bateria_media?: number;
+    carregando?: number;
     bateria_critica: number;
     sinal_wifi_fraco: number;
     em_uso_ativo: number;
@@ -101,7 +106,7 @@ async function fetchAutenticado(input: RequestInfo | URL, init?: RequestInit): P
 }
 
 /**
- * Consulta as métricas consolidadas dos 250 tablets.
+ * Consulta as métricas consolidadas da frota.
  */
 export async function obter_resumo_frota_api(): Promise<MetricasFrotaResposta> {
   const resposta = await fetchAutenticado(`${URL_BASE}/frota/resumo`);
@@ -118,11 +123,13 @@ export async function listar_dispositivos_api(filtros?: {
   status?: string;
   busca?: string;
   ordem?: string;
+  limite?: number;
 }): Promise<RespostaListagemDispositivos> {
   const params = new URLSearchParams();
   if (filtros?.status) params.append('status', filtros.status);
   if (filtros?.busca) params.append('busca', filtros.busca);
   if (filtros?.ordem) params.append('ordem', filtros.ordem);
+  params.append('limite', String(filtros?.limite ?? 1000));
 
   const resposta = await fetchAutenticado(`${URL_BASE}/dispositivos?${params.toString()}`);
   if (!resposta.ok) {

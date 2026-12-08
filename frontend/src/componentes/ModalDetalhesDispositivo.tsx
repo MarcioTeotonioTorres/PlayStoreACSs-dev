@@ -234,7 +234,7 @@ export const ModalDetalhesDispositivo: React.FC<PropriedadesModalDetalhes> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
                   <Battery size={18} color={dispositivo.bateria > 20 ? '#34d399' : '#f87171'} />
                   <strong style={{ fontSize: '14px', color: '#fff' }}>{dispositivo.bateria}%</strong>
-                  {dispositivo.carregando && (
+                  {(dispositivo.esta_carregando ?? dispositivo.carregando) && (
                     <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 600 }}>⚡ Carregando</span>
                   )}
                 </div>

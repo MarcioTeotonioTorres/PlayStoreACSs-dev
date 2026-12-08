@@ -20,7 +20,7 @@ interface PropriedadesBarraLateral {
 }
 
 export const BarraLateral: React.FC<PropriedadesBarraLateral> = ({
-  totalTablets = 250,
+  totalTablets = 0,
   onlineTablets = 0,
 }) => {
   const { usuario, logout, ehSupervisor } = useAuth();

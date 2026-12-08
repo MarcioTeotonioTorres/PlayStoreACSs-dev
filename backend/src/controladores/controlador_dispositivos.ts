@@ -2,7 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { executar_consulta } from '../banco/conexao';
 
 /**
- * Retorna as métricas consolidadas da frota de 250 tablets com foco especial em controle de ociosidade.
+ * Retorna as métricas consolidadas da frota com foco especial em controle de ociosidade e alocação.
  */
 export async function obter_resumo_frota(
   requisicao: FastifyRequest,
@@ -11,41 +11,57 @@ export async function obter_resumo_frota(
   try {
     const sqlMetricas = `
       SELECT
-        COUNT(*)::int AS total_dispositivos,
-        COUNT(*) FILTER (WHERE status_conexao = 'conectado' AND ultimo_contato >= NOW() - INTERVAL '25 hours')::int AS conectados,
-        COUNT(*) FILTER (WHERE status_conexao = 'desconectado' OR ultimo_contato < NOW() - INTERVAL '25 hours' OR ultimo_contato IS NULL)::int AS desconectados,
-        COUNT(*) FILTER (WHERE bateria <= 20)::int AS bateria_critica,
-        COUNT(*) FILTER (WHERE sinal_wifi_rssi < -75)::int AS sinal_wifi_fraco,
-        COUNT(*) FILTER (
-          WHERE status_conexao = 'conectado' AND ultimo_contato >= NOW() - INTERVAL '25 hours'
-            AND app_foco IS NOT NULL
-            AND app_foco NOT IN ('Sistema / Área de Trabalho', 'Tela Bloqueada / Repouso')
-            AND COALESCE(tempo_ocioso_minutos, 0) < 5
+        COUNT(DISTINCT d.id)::int AS total_dispositivos,
+        COUNT(DISTINCT d.id)::int AS total_provisionados,
+        COUNT(DISTINCT d.id) FILTER (WHERE d.status_conexao = 'conectado' AND d.ultimo_contato >= NOW() - INTERVAL '25 hours')::int AS conectados,
+        COUNT(DISTINCT d.id) FILTER (WHERE d.status_conexao = 'desconectado' OR d.ultimo_contato < NOW() - INTERVAL '25 hours' OR d.ultimo_contato IS NULL)::int AS desconectados,
+        COUNT(DISTINCT d.id) FILTER (WHERE ut.dispositivo_id IS NOT NULL)::int AS em_campo,
+        COUNT(DISTINCT d.id) FILTER (WHERE ut.dispositivo_id IS NULL)::int AS em_estoque,
+        COALESCE(ROUND(AVG(d.bateria)), 0)::int AS bateria_media,
+        COUNT(DISTINCT d.id) FILTER (WHERE d.esta_carregando = TRUE)::int AS carregando,
+        COUNT(DISTINCT d.id) FILTER (WHERE d.bateria <= 20)::int AS bateria_critica,
+        COUNT(DISTINCT d.id) FILTER (WHERE d.sinal_wifi_rssi < -75)::int AS sinal_wifi_fraco,
+        COUNT(DISTINCT d.id) FILTER (
+          WHERE d.status_conexao = 'conectado' AND d.ultimo_contato >= NOW() - INTERVAL '25 hours'
+            AND d.app_foco IS NOT NULL
+            AND d.app_foco NOT IN ('Sistema / Área de Trabalho', 'Tela Bloqueada / Repouso')
+            AND COALESCE(d.tempo_ocioso_minutos, 0) < 5
         )::int AS em_uso_ativo,
-        COUNT(*) FILTER (
-          WHERE (COALESCE(tempo_ocioso_minutos, 0) >= 120 AND COALESCE(tempo_ocioso_minutos, 0) < 1440)
-             OR (ultimo_contato < NOW() - INTERVAL '2 hours' AND ultimo_contato >= NOW() - INTERVAL '24 hours')
+        COUNT(DISTINCT d.id) FILTER (
+          WHERE (COALESCE(d.tempo_ocioso_minutos, 0) >= 120 AND COALESCE(d.tempo_ocioso_minutos, 0) < 1440)
+             OR (d.ultimo_contato < NOW() - INTERVAL '2 hours' AND d.ultimo_contato >= NOW() - INTERVAL '24 hours')
         )::int AS ociosos_moderados,
-        COUNT(*) FILTER (
-          WHERE (ultimo_contato < NOW() - INTERVAL '25 hours' OR ultimo_contato IS NULL)
-             OR (tempo_ocioso_minutos >= 1440)
+        COUNT(DISTINCT d.id) FILTER (
+          WHERE (d.ultimo_contato < NOW() - INTERVAL '25 hours' OR d.ultimo_contato IS NULL)
+             OR (COALESCE(d.tempo_ocioso_minutos, 0) >= 1440)
         )::int AS ociosos_criticos,
-        ROUND(AVG(
+        COALESCE(ROUND(AVG(
           CASE
-            WHEN ultimo_contato < NOW() - INTERVAL '25 hours' THEN
-              COALESCE(tempo_ocioso_minutos, 0) + GREATEST(0, ROUND(EXTRACT(EPOCH FROM (NOW() - ultimo_contato)) / 60))::int
+            WHEN d.ultimo_contato < NOW() - INTERVAL '25 hours' THEN
+              COALESCE(d.tempo_ocioso_minutos, 0) + GREATEST(0, ROUND(EXTRACT(EPOCH FROM (NOW() - d.ultimo_contato)) / 60))::int
             ELSE
-              COALESCE(tempo_ocioso_minutos, 0)
+              COALESCE(d.tempo_ocioso_minutos, 0)
           END
-        ))::int AS tempo_ocioso_medio_minutos
-      FROM dispositivos;
+        )), 0)::int AS tempo_ocioso_medio_minutos
+      FROM dispositivos d
+      LEFT JOIN (
+        SELECT DISTINCT ON (dispositivo_id) dispositivo_id
+        FROM usuarios_tablets
+        WHERE dispositivo_id IS NOT NULL
+        ORDER BY dispositivo_id, atualizado_em DESC
+      ) ut ON d.id = ut.dispositivo_id;
     `;
 
     const resultado = await executar_consulta(sqlMetricas);
     const metricas = resultado.rows[0] || {
       total_dispositivos: 0,
+      total_provisionados: 0,
       conectados: 0,
       desconectados: 0,
+      em_campo: 0,
+      em_estoque: 0,
+      bateria_media: 0,
+      carregando: 0,
       bateria_critica: 0,
       sinal_wifi_fraco: 0,
       em_uso_ativo: 0,
@@ -59,7 +75,7 @@ export async function obter_resumo_frota(
 
     resposta.status(200).send({
       sucesso: true,
-      capacidade_frota: 250,
+      capacidade_frota: total,
       metricas: {
         ...metricas,
         taxa_utilizacao_percentual: taxaUtilizacao,
@@ -88,7 +104,7 @@ export async function listar_dispositivos(
   resposta: FastifyReply
 ): Promise<void> {
   try {
-    const { status, busca, ordem, limite = '50', offset = '0' } = requisicao.query;
+    const { status, busca, ordem, limite = '1000', offset = '0' } = requisicao.query;
 
     let clausulasWhere: string[] = [];
     let parametros: any[] = [];
@@ -96,17 +112,17 @@ export async function listar_dispositivos(
 
     if (status && status !== 'todos') {
       if (status === 'conectado') {
-        clausulasWhere.push(`ultimo_contato >= NOW() - INTERVAL '3 minutes'`);
+        clausulasWhere.push(`status_conexao = 'conectado'`);
       } else if (status === 'desconectado') {
-        clausulasWhere.push(`(ultimo_contato < NOW() - INTERVAL '3 minutes' OR ultimo_contato IS NULL)`);
+        clausulasWhere.push(`status_conexao = 'desconectado'`);
       } else if (status === 'bateria_baixa') {
         clausulasWhere.push(`bateria <= 20`);
       } else if (status === 'em_uso_ativo') {
-        clausulasWhere.push(`ultimo_contato >= NOW() - INTERVAL '3 minutes' AND app_foco IS NOT NULL AND app_foco NOT IN ('Sistema / Área de Trabalho', 'Tela Bloqueada / Repouso') AND COALESCE(tempo_ocioso_minutos, 0) < 5`);
+        clausulasWhere.push(`status_conexao = 'conectado' AND app_foco IS NOT NULL AND app_foco NOT IN ('Sistema / Área de Trabalho', 'Tela Bloqueada / Repouso') AND COALESCE(tempo_ocioso_minutos, 0) < 5`);
       } else if (status === 'ociosos_moderados') {
         clausulasWhere.push(`((COALESCE(tempo_ocioso_minutos, 0) >= 120 AND COALESCE(tempo_ocioso_minutos, 0) < 1440) OR (ultimo_contato < NOW() - INTERVAL '2 hours' AND ultimo_contato >= NOW() - INTERVAL '24 hours'))`);
       } else if (status === 'ociosos_criticos') {
-        clausulasWhere.push(`((ultimo_contato < NOW() - INTERVAL '24 hours' OR ultimo_contato IS NULL) OR (tempo_ocioso_minutos >= 1440))`);
+        clausulasWhere.push(`((ultimo_contato < NOW() - INTERVAL '25 hours' OR ultimo_contato IS NULL) OR (tempo_ocioso_minutos >= 1440))`);
       } else {
         clausulasWhere.push(`status_conexao = $${contador++}`);
         parametros.push(status);
@@ -121,7 +137,7 @@ export async function listar_dispositivos(
 
     const whereSql = clausulasWhere.length > 0 ? `WHERE ${clausulasWhere.join(' AND ')}` : '';
 
-    let ordenacaoSql = `ORDER BY (CASE WHEN ultimo_contato >= NOW() - INTERVAL '3 minutes' THEN 0 ELSE 1 END) ASC, ultimo_contato DESC`;
+    let ordenacaoSql = `ORDER BY (CASE WHEN status_conexao = 'conectado' THEN 0 ELSE 1 END) ASC, ultimo_contato DESC`;
     if (ordem === 'maior_ociosidade') {
       ordenacaoSql = `ORDER BY tempo_ocioso_calculado DESC, ultimo_contato ASC`;
     } else if (ordem === 'menor_ociosidade') {
@@ -155,7 +171,13 @@ export async function listar_dispositivos(
           ut.email AS usuario_email,
           COALESCE(pp.nome, 'Perfil Estrito ACS (Padrão de Campo)') AS perfil_ativo_nome
         FROM dispositivos d
-        LEFT JOIN usuarios_tablets ut ON d.id = ut.dispositivo_id
+        LEFT JOIN LATERAL (
+          SELECT nome_completo, unidade_basica, matricula, telefone, cpf, email
+          FROM usuarios_tablets
+          WHERE dispositivo_id = d.id
+          ORDER BY atualizado_em DESC
+          LIMIT 1
+        ) ut ON TRUE
         LEFT JOIN perfis_provisionamento pp ON d.perfil_ativo_id = pp.id
       )
       SELECT
