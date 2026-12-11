@@ -27,8 +27,8 @@ export const PaginaProvisionamento: React.FC = () => {
   }
 
   const comandoVerificar = 'adb devices';
-  const comandoScriptAutomatico = '.\\provisionar_novo_tablet.bat';
-  const comandoInstalarProjeto = 'adb install -r backend\\public\\apk\\mdm-dpc.apk';
+  const comandoScriptAutomatico = 'cd C:\\platform-tools && .\\provisionar_novo_tablet.bat';
+  const comandoInstalarProjeto = 'adb install -r mdm-dpc.apk';
   const comandoInstalarBaixado = 'adb install -r mdm-dpc.apk';
   const comandoPromover = 'adb shell dpm set-device-owner com.mdm.corporativo/.receptor.ReceptorAdministradorDispositivo';
   const comandoBateria = 'adb shell dumpsys deviceidle whitelist +com.mdm.corporativo';
@@ -499,7 +499,7 @@ export const PaginaProvisionamento: React.FC = () => {
               {comandoBloatwareExemplo}
             </pre>
             <p style={{ fontSize: '12px', color: 'var(--texto-secundario)', marginTop: '6px' }}>
-              💡 <em>O script automático <code>.\provisionar_novo_tablet.bat</code> já oculta mais de 25 apps recreativos de fábrica (YouTube, Play Store, Fotos, Jogos) e assegura que os aplicativos autorizados de saúde e trabalho (Chrome, e-SUS, WhatsApp, Agenda, Relógio) fiquem 100% liberados e visíveis na gaveta.</em>
+              💡 <em>O script automático <code>provisionar_novo_tablet.bat</code> (na pasta única <code>C:\platform-tools</code> ou <code>provisionamento\</code>) já bloqueia os 40 apps recreativos de fábrica e garante que os utilitários de saúde e trabalho (e-SUS, Chrome, Calculadora, Relógio, Câmera, Files, Gravador) fiquem 100% liberados na gaveta.</em>
             </p>
           </div>
 

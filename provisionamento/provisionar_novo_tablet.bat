@@ -5,7 +5,7 @@ color 0A
 
 echo ===============================================================================
 echo     PROVISIONAMENTO AUTOMATICO ADB - MDM CORPORATIVO [v1.2.9 Build 12]
-echo     Perfil Estrito ACS: Calculadora, Relogio, Camera, e-SUS, WhatsApp e Chrome
+echo     Perfil Estrito ACS: Calculadora, Relogio, Camera, Files, Gravador, e-SUS e Chrome
 echo ===============================================================================
 echo.
 echo Requisitos antes de iniciar:
@@ -15,51 +15,45 @@ echo   3. Tablet conectado ao computador via cabo USB e tela desbloqueada.
 echo ===============================================================================
 echo.
 
-set "ADB="
-if exist "%~dp0adb.exe" (
-    set "ADB=%~dp0adb.exe"
-) else if exist "%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe" (
-    set "ADB=%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"
-) else if exist "C:\platform-tools\adb.exe" (
-    set "ADB=C:\platform-tools\adb.exe"
-) else (
-    where adb.exe >nul 2>&1
-    if not errorlevel 1 set "ADB=adb"
+REM ===============================================================================
+REM PASTA UNICA DE PROVISIONAMENTO: todos os arquivos residem em "%~dp0"
+REM ===============================================================================
+set "PASTA_KIT=%~dp0"
+set "ADB=%PASTA_KIT%adb.exe"
+set "APK_ALVO=%PASTA_KIT%mdm-dpc.apk"
+
+if not exist "%ADB%" (
+    if exist "C:\platform-tools\adb.exe" (
+        set "ADB=C:\platform-tools\adb.exe"
+    ) else (
+        where adb.exe >nul 2>&1
+        if not errorlevel 1 (
+            set "ADB=adb"
+        ) else (
+            set "ADB="
+        )
+    )
 )
 
 if not defined ADB (
-    echo [ERRO] O executavel adb.exe nao foi encontrado!
-    echo Instale o Android SDK Platform-Tools ou coloque adb.exe na pasta deste script.
+    echo [ERRO] O executavel adb.exe nao foi encontrado na pasta:
+    echo        %PASTA_KIT%
+    echo Coloque adb.exe e suas DLLs nesta pasta unica ou em C:\platform-tools.
     pause
     exit /b 1
 )
 
-echo [ADB] Detectado: "%ADB%"
-echo.
-
-set "APK_ALVO="
-if exist "%~dp0backend\public\apk\mdm-dpc.apk" (
-    set "APK_ALVO=%~dp0backend\public\apk\mdm-dpc.apk"
-) else if exist "%~dp0producao\apk\mdm-dpc.apk" (
-    set "APK_ALVO=%~dp0producao\apk\mdm-dpc.apk"
-) else if exist "%~dp0apk\mdm-dpc.apk" (
-    set "APK_ALVO=%~dp0apk\mdm-dpc.apk"
-) else if exist "%~dp0mdm-dpc.apk" (
-    set "APK_ALVO=%~dp0mdm-dpc.apk"
-) else if exist "%~dp0android\app\build\outputs\apk\release\app-release.apk" (
-    set "APK_ALVO=%~dp0android\app\build\outputs\apk\release\app-release.apk"
-) else if exist "C:\platform-tools\mdm-dpc.apk" (
-    set "APK_ALVO=C:\platform-tools\mdm-dpc.apk"
-)
-
-if not defined APK_ALVO (
-    echo [ERRO] O arquivo mdm-dpc.apk nao foi encontrado!
-    echo Certifique-se de compilar o APK ou colocar mdm-dpc.apk na pasta.
+if not exist "%APK_ALVO%" (
+    echo [ERRO] O arquivo mdm-dpc.apk nao foi encontrado na pasta:
+    echo        %PASTA_KIT%
+    echo Mantenha mdm-dpc.apk na mesma pasta deste script.
     pause
     exit /b 1
 )
 
-echo [APK] Detectado: "%APK_ALVO%"
+echo [PASTA] Kit centralizado em: "%PASTA_KIT%"
+echo [ADB]   Detectado: "%ADB%"
+echo [APK]   Detectado: "%APK_ALVO%"
 echo.
 
 echo [1/7] Verificando conexao com o tablet via USB [ADB]...
@@ -135,8 +129,8 @@ echo Permissoes corporativas concedidas com sucesso!
 echo.
 
 echo [6/7] Aplicando Perfil Estrito ACS [Padrao de Campo]:
-echo       - Ocultando os 28 aplicativos recreativos e bloatware de fabrica...
-echo       - Garantindo Calculadora, Relogio, Camera, Files, Gravador e e-SUS 100%% VISIVEIS e ATIVOS...
+echo       - Ocultando os 40 aplicativos recreativos e bloatware de fabrica...
+echo       - Garantindo Calculadora, Relogio, Camera, Files, Gravador, e-SUS e Chrome ATIVOS...
 echo.
 
 REM 1. Ocultar e suspender estritamente os 40 aplicativos recreativos e bloatware do perfil
@@ -186,7 +180,7 @@ for %%P in (
     "%ADB%" shell pm suspend %%P > nul 2>&1
 )
 
-REM 2. RESTAURACAO COMPLETA: Garante que Calculadora, Relogio, Camera, Files, Gravador, e-SUS e WhatsApp estejam 100%% ATIVOS
+REM 2. RESTAURACAO COMPLETA: Garante que os utilitarios essenciais e apps ACS estejam 100%% ATIVOS
 for %%P in (
     com.tcl.camera
     com.google.android.GoogleCamera
@@ -220,12 +214,10 @@ for %%P in (
     br.gov.saude.ad2
     com.whatsapp
     com.whatsapp.w4b
-    com.mdm.corporativo 
+    com.mdm.corporativo
 ) do (
     "%ADB%" shell cmd package install-existing %%P > nul 2>&1
     "%ADB%" shell pm install-existing %%P > nul 2>&1
-    "%ADB%" shell cmd package set-application-hidden --user 0 %%P false > nul 2>&1
-    "%ADB%" shell dpm set-application-hidden "%ADMIN%" %%P false > nul 2>&1
     "%ADB%" shell pm unsuspend %%P > nul 2>&1
     "%ADB%" shell pm unhide %%P > nul 2>&1
     "%ADB%" shell pm default-state --user 0 %%P > nul 2>&1
@@ -233,7 +225,7 @@ for %%P in (
 )
 
 echo Perfil Estrito ACS aplicado com sucesso!
-echo Apps autorizados liberados: Calculadora, Relogio, Camera, Galeria, e-SUS, WhatsApp e Chrome.
+echo Apps autorizados liberados: Calculadora, Relogio, Camera, Files, Gravador, e-SUS e Chrome.
 echo.
 
 echo [7/7] Inicializando o agente MDM e sincronizando com o servidor...
@@ -250,12 +242,10 @@ echo ===========================================================================
 echo   PARABENS! TABLET PROVISIONADO COM SUCESSO NO PADRAO DE CAMPO!
 echo ===============================================================================
 echo   O tablet esta como Device Owner, blindado e conectado ao painel MDM.
-echo   - Calculadora: ATIVA E VISIVEL NA GAVETA
-echo   - Relogio / Despertador: ATIVO E VISIVEL NA GAVETA
-echo   - Camera e Galeria: ATIVAS E VISIVEIS NA GAVETA
-echo   - e-SUS Territorio: ATIVO E VISIVEL NA GAVETA
-echo   - WhatsApp / Chrome: ATIVOS E VISIVEIS NA GAVETA
-echo   - Bloqueados: YouTube, Play Store, Jogos, Redes Sociais e Bloatware
+echo   - Calculadora / Relogio: ATIVOS E VISIVEIS NA GAVETA
+echo   - Camera / Files / Gravador: ATIVOS E VISIVEIS NA GAVETA
+echo   - e-SUS Territorio / Chrome / WhatsApp: ATIVOS E VISIVEIS NA GAVETA
+echo   - Bloqueados [40 apps]: YouTube, Play Store, Jogos, Redes Sociais e Bloatware
 echo.
 echo   O cabo USB ja pode ser desconectado.
 echo ===============================================================================

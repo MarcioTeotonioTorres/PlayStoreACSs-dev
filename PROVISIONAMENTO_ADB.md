@@ -4,11 +4,11 @@ Este documento detalha o processo de configuração dos 250 tablets Android (com
 
 ---
 
-## 1. Onde está o APK de Controle (MDM Android DPC)?
-O APK do agente MDM corporativo é o arquivo principal que controla o tablet. Ele fica localizado na pasta pública do backend ou na pasta de distribuição:
-* `./backend/public/apk/mdm-dpc.apk` (Ambiente Dev)
-* `./producao/apk/mdm-dpc.apk` (Ambiente Produção)
-* Também pode ser baixado diretamente pelo botão no painel web: `https://[IP_OU_DOMINIO]/apk/mdm-dpc.apk`
+## 1. Pasta Única Centralizada de Provisionamento
+Todos os arquivos operacionais de provisionamento via cabo USB ficam centralizados em **uma única pasta**:
+* No computador de bancada: `C:\platform-tools\` (`adb.exe` + DLLs, `mdm-dpc.apk`, `provisionar_novo_tablet.bat`, `restaurar_apps_essenciais_adb.bat`).
+* No repositório Git: `./provisionamento/` (contendo o kit pronto: `provisionar_novo_tablet.bat`, `restaurar_apps_essenciais_adb.bat` e `mdm-dpc.apk`).
+* Para o servidor Web/QR Code (Docker), o APK de download continua servido em `./backend/public/apk/mdm-dpc.apk` (`./producao/apk/mdm-dpc.apk`): `https://[IP_OU_DOMINIO]/apk/mdm-dpc.apk`
 
 ### Como gerar uma nova versão após alterar o código Android:
 Abra o terminal na pasta `android` do projeto e execute:
@@ -17,7 +17,7 @@ cd android
 .\gradlew assembleRelease
 ```
 O arquivo compilado final gerado será: `android/app/build/outputs/apk/release/app-release.apk`.
-Copie este arquivo para `backend/public/apk/mdm-dpc.apk` e `producao/apk/mdm-dpc.apk`.
+Copie este arquivo para `provisionamento/mdm-dpc.apk`, `C:\platform-tools\mdm-dpc.apk`, `backend/public/apk/mdm-dpc.apk` e `producao/apk/mdm-dpc.apk`.
 
 ---
 
@@ -34,19 +34,17 @@ O tablet deve preencher **obrigatoriamente** dois requisitos para ser promovido 
 
 ## 3. Métodos de Provisionamento
 
-### Método 1: Provisionamento Automático em 1-Clique (Recomendado)
-Criamos um script batch automatizado para agilizar a bancada de TI:
+### Método 1: Provisionamento Automático em 1-Clique (Pasta Única - Recomendado)
+Execute diretamente dentro da pasta única (`C:\platform-tools\` ou `.\provisionamento\`):
 ```bat
+cd C:\platform-tools
 .\provisionar_novo_tablet.bat
 ```
-* O script detecta automaticamente a presença do tablet via ADB.
-* Localiza o `mdm-dpc.apk` tanto na raiz, em `backend\public\apk\` ou em `apk\`.
-* Instala o APK com flag de atualização (`-r`).
-* Promove a Device Owner via DPM.
-* Concede `dumpsys deviceidle whitelist` (imunidade de bateria).
-* Concede `GET_USAGE_STATS` (estatísticas de tela e tempo ocioso).
-* Oculta mais de 25 bloatwares recreativos de fábrica (YouTube, Fotos, Play Store, Jogos).
-* Garante a liberação e visibilidade dos aplicativos autorizados (Chrome, e-SUS Território, WhatsApp, Relógio, Calculadora).
+* O script usa exclusivamente `adb.exe` e `mdm-dpc.apk` da própria pasta única (sem buscar em múltiplos diretórios).
+* Instala o APK com flags `-r -g -d` e promove a Device Owner via DPM.
+* Concede imunidade de bateria (`dumpsys deviceidle whitelist`) e `GET_USAGE_STATS`.
+* Bloqueia e suspende os 40 aplicativos recreativos e bloatware do Perfil Estrito ACS.
+* Garante a visibilidade dos aplicativos essenciais (e-SUS Território, Chrome, Calculadora, Relógio, Câmera, Files, Gravador).
 
 ---
 
@@ -62,9 +60,8 @@ adb devices
 
 #### Passo B: Instale o Aplicativo de Controle (APK)
 ```bash
-adb install -r backend\public\apk\mdm-dpc.apk
+adb install -r mdm-dpc.apk
 ```
-*(Ou se estiver com o APK na mesma pasta: `adb install -r mdm-dpc.apk`)*  
 > Retorno esperado: `Success`.
 
 #### Passo C: Promova o App a Device Owner (Proprietário do Dispositivo)
